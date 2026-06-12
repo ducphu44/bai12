@@ -1,0 +1,23 @@
+version: "3.8"
+
+services:
+  agent:
+    build:
+      context: .
+      target: runtime
+    ports:
+      - "8000:8000"
+    environment:
+      - ENVIRONMENT=development
+      - DEBUG=true
+      - AGENT_API_KEY=dev-key-change-me
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - RATE_LIMIT_PER_MINUTE=60
+      - DAILY_BUDGET_USD=5.0
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    stop_grace_period: 30s
+    restart: unless-stopped
