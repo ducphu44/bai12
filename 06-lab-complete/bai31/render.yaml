@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: bai31-weather-agent
+    env: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production

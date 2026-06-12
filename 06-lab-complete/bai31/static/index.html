@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Agent Demo – Thời Tiết & Trang Phục</title>
+  <meta name="description" content="Demo chatbot AI Agent theo mô hình ReAct: tra cứu thời tiết và gợi ý trang phục với trace Thought → Action → Observation." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ══════════════════════════════════════════
+       DESIGN TOKENS
+    ══════════════════════════════════════════ */
+    :root {
+      --bg-deep:    #080c14;
+      --bg-card:    rgba(14, 21, 38, 0.85);
+      --bg-glass:   rgba(255,255,255,0.04);
+      --border:     rgba(255,255,255,0.08);
+      --border-glow:rgba(99,179,237,0.35);
+
+      --cyan:   #38bdf8;
+      --cyan-d: #0ea5e9;
+      --purple: #a78bfa;
+      --green:  #34d399;
+      --yellow: #fbbf24;
+      --red:    #f87171;
+      --orange: #fb923c;
+      --pink:   #f472b6;
+
+      --text:       #e2e8f0;
+      --text-muted: #64748b;
+      --text-dim:   #94a3b8;
+
+      --radius: 16px;
+      --radius-sm: 10px;
+      --shadow: 0 8px 40px rgba(0,0,0,0.5);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg-deep);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── ANIMATED BG ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background:
+        radial-gradient(ellipse 80% 60% at 20% 10%, rgba(56,189,248,0.07) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 50% at 80% 80%, rgba(167,139,250,0.07) 0%, transparent 60%),
+        radial-gradient(ellipse 50% 40% at 50% 50%, rgba(52,211,153,0.04) 0%, transparent 60%);
+      pointer-events: none;
+    }
+
+    /* ══════════════════════════════════════════
+       LAYOUT
+    ══════════════════════════════════════════ */
+    .page-wrap {
+      position: relative; z-index: 1;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+
+    /* ══════════════════════════════════════════
+       HEADER
+    ══════════════════════════════════════════ */
+    header {
+      text-align: center;
+      margin-bottom: 48px;
+    }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(56,189,248,0.12);
+      border: 1px solid rgba(56,189,248,0.3);
+      border-radius: 999px;
+      padding: 6px 16px;
+      font-size: 12px; font-weight: 600; letter-spacing: .06em;
+      color: var(--cyan);
+      text-transform: uppercase;
+      margin-bottom: 20px;
+    }
+
+    header h1 {
+      font-size: clamp(1.8rem, 4vw, 2.8rem);
+      font-weight: 800;
+      line-height: 1.2;
+      background: linear-gradient(135deg, var(--cyan) 0%, var(--purple) 60%, var(--pink) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 14px;
+    }
+
+    header p {
+      color: var(--text-dim);
+      font-size: 15px; max-width: 560px; margin: 0 auto;
+      line-height: 1.7;
+    }
+
+    /* ══════════════════════════════════════════
+       CONTROL CARD
+    ══════════════════════════════════════════ */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      backdrop-filter: blur(20px);
+      box-shadow: var(--shadow);
+      padding: 28px 32px;
+      margin-bottom: 28px;
+    }
+
+    .card-title {
+      font-size: 13px; font-weight: 600; letter-spacing: .08em;
+      color: var(--text-muted); text-transform: uppercase;
+      margin-bottom: 20px;
+      display: flex; align-items: center; gap: 8px;
+    }
+
+    .card-title span { color: var(--cyan); font-size: 15px; }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 540px) { .form-row { grid-template-columns: 1fr; } }
+
+    .field label {
+      display: block;
+      font-size: 12px; font-weight: 600; color: var(--text-muted);
+      letter-spacing: .05em; text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    .field input, .field select {
+      width: 100%;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      font-size: 14px;
+      padding: 12px 16px;
+      outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+
+    .field input:focus, .field select:focus {
+      border-color: var(--border-glow);
+      box-shadow: 0 0 0 3px rgba(56,189,248,0.1);
+    }
+
+    .field select option { background: #0f172a; }
+
+    /* MODE PILLS */
+    .mode-group {
+      display: flex; flex-wrap: wrap; gap: 10px;
+      margin-bottom: 24px;
+    }
+
+    .mode-pill {
+      flex: 1; min-width: 160px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-glass);
+      cursor: pointer;
+      transition: all .2s;
+      display: flex; align-items: center; gap: 8px;
+      font-size: 13px; color: var(--text-dim);
+      user-select: none;
+    }
+
+    .mode-pill:hover { border-color: rgba(255,255,255,0.15); color: var(--text); }
+    .mode-pill.active-correct  { border-color: var(--green);  background: rgba(52,211,153,0.08);  color: var(--green);  }
+    .mode-pill.active-timeout  { border-color: var(--red);    background: rgba(248,113,113,0.08);  color: var(--red);    }
+    .mode-pill.active-wrong    { border-color: var(--orange); background: rgba(251,146,60,0.08);   color: var(--orange); }
+
+    .mode-pill .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: currentColor; flex-shrink: 0;
+    }
+
+    /* RUN BUTTON */
+    .btn-run {
+      width: 100%;
+      padding: 14px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background: linear-gradient(135deg, var(--cyan-d), var(--purple));
+      color: #fff;
+      font-family: 'Inter', sans-serif;
+      font-size: 15px; font-weight: 700;
+      cursor: pointer;
+      letter-spacing: .02em;
+      transition: opacity .2s, transform .1s;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+    }
+
+    .btn-run:hover { opacity: .9; }
+    .btn-run:active { transform: scale(.98); }
+    .btn-run:disabled { opacity: .4; cursor: not-allowed; }
+
+    .btn-run .spinner {
+      width: 18px; height: 18px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      display: none;
+    }
+
+    .btn-run.loading .spinner { display: block; }
+    .btn-run.loading .btn-text { opacity: .6; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ══════════════════════════════════════════
+       TRACE OUTPUT
+    ══════════════════════════════════════════ */
+    #trace-container {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    #trace-container.visible { display: flex; }
+
+    .section-label {
+      font-size: 12px; font-weight: 700; letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      padding-left: 4px;
+    }
+
+    /* STEP CARD */
+    .step {
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity .4s ease, transform .4s ease;
+    }
+
+    .step.show { opacity: 1; transform: translateY(0); }
+
+    .step-header {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 18px;
+      font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+    }
+
+    .step-body {
+      padding: 14px 18px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px; line-height: 1.7;
+      white-space: pre-wrap; word-break: break-word;
+      border-top: 1px solid rgba(255,255,255,0.05);
+      background: rgba(0,0,0,0.25);
+    }
+
+    /* Color themes per step type */
+    .step-thought  { border: 1px solid rgba(56,189,248,0.3); }
+    .step-thought .step-header { background: rgba(56,189,248,0.12); color: var(--cyan); }
+
+    .step-action   { border: 1px solid rgba(251,191,36,0.3); }
+    .step-action .step-header { background: rgba(251,191,36,0.1); color: var(--yellow); }
+
+    .step-observation { border: 1px solid rgba(52,211,153,0.3); }
+    .step-observation .step-header { background: rgba(52,211,153,0.1); color: var(--green); }
+
+    .step-error    { border: 1px solid rgba(248,113,113,0.4); }
+    .step-error .step-header { background: rgba(248,113,113,0.12); color: var(--red); }
+
+    .step-final    { border: 1px solid rgba(167,139,250,0.4); }
+    .step-final .step-header { background: rgba(167,139,250,0.12); color: var(--purple); }
+
+    .step-fix      { border: 1px solid rgba(251,146,60,0.35); }
+    .step-fix .step-header { background: rgba(251,146,60,0.1); color: var(--orange); }
+
+    .step-info     { border: 1px solid rgba(244,114,182,0.35); }
+    .step-info .step-header { background: rgba(244,114,182,0.1); color: var(--pink); }
+
+    .step-icon { font-size: 15px; }
+
+    /* highlight inline keywords */
+    .hl-key   { color: var(--yellow); font-weight: 600; }
+    .hl-val   { color: var(--cyan); }
+    .hl-err   { color: var(--red); }
+    .hl-ok    { color: var(--green); }
+    .hl-warn  { color: var(--orange); }
+
+    /* DATA CHIP */
+    .data-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(56,189,248,0.1);
+      border: 1px solid rgba(56,189,248,0.2);
+      border-radius: 6px;
+      padding: 2px 10px;
+      font-size: 12px; font-weight: 600; color: var(--cyan);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* WEATHER SUMMARY CARD */
+    .weather-card {
+      background: linear-gradient(135deg, rgba(14,165,233,0.15), rgba(167,139,250,0.1));
+      border: 1px solid rgba(56,189,248,0.2);
+      border-radius: var(--radius-sm);
+      padding: 16px 20px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 8px 0;
+    }
+
+    .wc-item { text-align: center; }
+    .wc-label { font-size: 10px; color: var(--text-muted); letter-spacing: .07em; text-transform: uppercase; margin-bottom: 4px; }
+    .wc-value { font-size: 18px; font-weight: 700; }
+    .wc-value.temp  { color: var(--yellow); }
+    .wc-value.rain  { color: var(--cyan); }
+    .wc-value.city  { color: var(--purple); font-size: 14px; }
+
+    /* OUTFIT BADGE */
+    .outfit-badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(52,211,153,0.12);
+      border: 1px solid rgba(52,211,153,0.3);
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 14px; font-weight: 600; color: var(--green);
+      margin: 8px 0;
+    }
+
+    /* ══════════════════════════════════════════
+       CONCLUSION SECTION
+    ══════════════════════════════════════════ */
+    .conclusion-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-top: 4px;
+    }
+
+    @media (max-width: 600px) { .conclusion-grid { grid-template-columns: 1fr; } }
+
+    .conclusion-item {
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px 18px;
+      transition: border-color .2s;
+    }
+
+    .conclusion-item:hover { border-color: rgba(255,255,255,0.15); }
+
+    .ci-num {
+      font-size: 10px; font-weight: 700; letter-spacing: .1em;
+      text-transform: uppercase; color: var(--cyan); margin-bottom: 6px;
+    }
+
+    .ci-title {
+      font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: 6px;
+    }
+
+    .ci-body {
+      font-size: 12px; color: var(--text-dim); line-height: 1.7;
+    }
+
+    /* ══════════════════════════════════════════
+       TOOLS LEGEND
+    ══════════════════════════════════════════ */
+    .tools-row {
+      display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 28px;
+    }
+
+    .tool-chip {
+      flex: 1; min-width: 200px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 18px;
+    }
+
+    .tc-name {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px; font-weight: 600; color: var(--yellow);
+      margin-bottom: 6px;
+    }
+
+    .tc-desc { font-size: 12px; color: var(--text-dim); line-height: 1.6; }
+
+    /* ══════════════════════════════════════════
+       FOOTER
+    ══════════════════════════════════════════ */
+    footer {
+      text-align: center; margin-top: 64px;
+      font-size: 12px; color: var(--text-muted);
+    }
+
+    /* ══════════════════════════════════════════
+       SCROLLBAR
+    ══════════════════════════════════════════ */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
+
+    /* ══════════════════════════════════════════
+       PULSE ANIMATION FOR LIVE STEP
+    ══════════════════════════════════════════ */
+    @keyframes pulse-border {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(56,189,248,0.4); }
+      50%       { box-shadow: 0 0 0 6px rgba(56,189,248,0);  }
+    }
+
+    .step.live { animation: pulse-border .8s ease; }
+
+    /* ══════════════════════════════════════════
+       PROGRESS BAR
+    ══════════════════════════════════════════ */
+    .progress-bar {
+      height: 3px;
+      background: linear-gradient(90deg, var(--cyan), var(--purple));
+      border-radius: 2px;
+      width: 0%;
+      transition: width .4s ease;
+      margin-bottom: 24px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="page-wrap">
+
+  <!-- ═══════════ HEADER ═══════════ -->
+  <header>
+    <div class="badge">
+      <span>🤖</span> ReAct Agent Demo
+    </div>
+    <h1>AI Agent Thời Tiết<br/>& Gợi Ý Trang Phục</h1>
+    <p>Mô phỏng vòng lặp <strong>ReAct</strong> (Reason + Act) với 2 tools.
+       Quan sát từng bước <em>Thought → Action → Observation</em> theo thời gian thực.</p>
+  </header>
+
+  <!-- ═══════════ TOOLS LEGEND ═══════════ -->
+  <div class="tools-row">
+    <div class="tool-chip">
+      <div class="tc-name">🌦️ get_weather(city, date)</div>
+      <div class="tc-desc">Trả về nhiệt độ [thấp, cao] và xác suất mưa. BẮT BUỘC gọi trước khi trả lời.</div>
+    </div>
+    <div class="tool-chip">
+      <div class="tc-name">👕 recommend_outfit(temp_high, rain_prob)</div>
+      <div class="tc-desc">Gợi ý trang phục dựa trên nhiệt độ cao nhất và khả năng mưa từ get_weather.</div>
+    </div>
+  </div>
+
+  <!-- ═══════════ CONTROL CARD ═══════════ -->
+  <div class="card">
+    <div class="card-title"><span>⚙️</span> Cấu hình Demo</div>
+
+    <div class="form-row">
+      <div class="field">
+        <label>Thành phố</label>
+        <select id="city-select">
+          <option value="Hà Nội">Hà Nội</option>
+          <option value="Hồ Chí Minh">Hồ Chí Minh</option>
+          <option value="Đà Nẵng">Đà Nẵng</option>
+          <option value="Cần Thơ">Cần Thơ (dữ liệu random)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Ngày tra cứu</label>
+        <input type="date" id="date-input" value="2026-06-01" />
+      </div>
+    </div>
+
+    <div class="card-title"><span>🎭</span> Chọn kịch bản</div>
+    <div class="mode-group">
+      <div class="mode-pill active-correct" data-mode="correct" id="pill-correct" onclick="selectMode('correct')">
+        <div class="dot"></div> ✅ Chạy đúng hoàn toàn
+      </div>
+      <div class="mode-pill" data-mode="timeout" id="pill-timeout" onclick="selectMode('timeout')">
+        <div class="dot"></div> 🐛 Lỗi Timeout
+      </div>
+      <div class="mode-pill" data-mode="wrong" id="pill-wrong" onclick="selectMode('wrong')">
+        <div class="dot"></div> 🐛 Lỗi Sai Tham Số
+      </div>
+    </div>
+
+    <div id="progress-bar" class="progress-bar"></div>
+
+    <button class="btn-run" id="run-btn" onclick="runAgent()">
+      <div class="spinner" id="spinner"></div>
+      <span class="btn-text" id="btn-text">▶ Chạy Agent</span>
+    </button>
+  </div>
+
+  <!-- ═══════════ TRACE OUTPUT ═══════════ -->
+  <div class="section-label" id="trace-label" style="display:none">📋 Trace Execution Log</div>
+  <div id="trace-container"></div>
+
+  <!-- ═══════════ CONCLUSIONS ═══════════ -->
+  <div class="card" style="margin-top:40px">
+    <div class="card-title"><span>🎓</span> Kết Luận Quan Trọng Cho Học Viên</div>
+    <div class="conclusion-grid">
+      <div class="conclusion-item">
+        <div class="ci-num">01 — Trace vs Final Answer</div>
+        <div class="ci-title">Trace là tài liệu suy luận</div>
+        <div class="ci-body">Chỉ nhìn Final Answer bạn không biết agent có gọi tool thật không, dùng đúng dữ liệu không, hay lỗi xảy ra ở bước nào.</div>
+      </div>
+      <div class="conclusion-item">
+        <div class="ci-num">02 — Lỗi Timeout</div>
+        <div class="ci-title">Phát hiện qua Observation</div>
+        <div class="ci-body">Nếu tool get_weather ném TimeoutError, Observation sẽ ghi rõ. Cách sửa: retry 3 lần + thông báo người dùng thân thiện.</div>
+      </div>
+      <div class="conclusion-item">
+        <div class="ci-num">03 — Hallucination</div>
+        <div class="ci-title">Agent tự bịa tham số</div>
+        <div class="ci-body">Agent dùng temp_high=25 thay vì đọc temperature_c[1]=35 từ Observation. Kết quả tình cờ đúng nhưng logic sai. Trace vạch trần điều này.</div>
+      </div>
+      <div class="conclusion-item">
+        <div class="ci-num">04 — ReAct Pattern</div>
+        <div class="ci-title">Reason + Act từng bước</div>
+        <div class="ci-body">Mỗi vòng: <strong>Thought → Action → Observation</strong>. Chỉ khi Observation đủ thông tin mới được đưa ra Final Answer.</div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /page-wrap -->
+
+<footer>
+  <p>AI Agent Demo · ReAct Pattern · 2 Tools · Dữ liệu giả lập</p>
+</footer>
+
+<!-- ════════════════════════════════
+     JAVASCRIPT ENGINE
+════════════════════════════════ -->
+<script>
+/* ── DATA ────────────────────────────────────── */
+const WEATHER_DB = {
+  "hà nội": {
+    "2026-06-01": { temperature_c: [27, 35], rain_probability: 0.75 },
+    "2026-06-02": { temperature_c: [25, 30], rain_probability: 0.30 },
+  },
+  "hồ chí minh": {
+    "2026-06-01": { temperature_c: [28, 37], rain_probability: 0.60 },
+  },
+  "đà nẵng": {
+    "2026-06-01": { temperature_c: [24, 32], rain_probability: 0.20 },
+  },
+};
+
+function getWeather(city, date, simulateTimeout = false) {
+  if (simulateTimeout) throw new Error(`[Tool get_weather] Timeout khi kết nối tới API thời tiết cho '${city}'`);
+  const key = city.toLowerCase().trim();
+  const data = WEATHER_DB[key]?.[date];
+  if (!data) {
+    return {
+      city, date,
+      temperature_c: [
+        Math.floor(Math.random()*8)+20,
+        Math.floor(Math.random()*8)+29
+      ],
+      rain_probability: parseFloat((Math.random()).toFixed(2)),
+    };
+  }
+  return { city, date, ...data };
+}
+
+function recommendOutfit(tempHigh, rainProbability) {
+  if (rainProbability > 0.5) return "Áo mưa, giày dễ khô, mang theo ô gấp.";
+  if (tempHigh > 30)         return "Áo nhẹ, thoáng, ưu tiên vải cotton.";
+  return "Trang phục thoải mái, có thể mang áo khoác nhẹ.";
+}
+
+/* ── STATE ───────────────────────────────────── */
+let currentMode = 'correct';
+
+function selectMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mode-pill').forEach(p => {
+    p.className = 'mode-pill';
+  });
+  const pill = document.getElementById(`pill-${mode}`);
+  const cls = { correct: 'active-correct', timeout: 'active-timeout', wrong: 'active-wrong' }[mode];
+  pill.classList.add(cls);
+}
+
+/* ── RENDER HELPERS ──────────────────────────── */
+function makeStep(type, icon, label, body) {
+  const div = document.createElement('div');
+  div.className = `step step-${type}`;
+  div.innerHTML = `
+    <div class="step-header">
+      <span class="step-icon">${icon}</span>
+      ${label}
+    </div>
+    <div class="step-body">${body}</div>
+  `;
+  return div;
+}
+
+function weatherCardHTML(d) {
+  const rainPct = Math.round(d.rain_probability * 100);
+  const rainColor = rainPct > 50 ? '#f87171' : rainPct > 30 ? '#fbbf24' : '#34d399';
+  return `
+    <div class="weather-card">
+      <div class="wc-item">
+        <div class="wc-label">🏙️ Thành phố</div>
+        <div class="wc-value city">${d.city}</div>
+      </div>
+      <div class="wc-item">
+        <div class="wc-label">🌡️ Nhiệt độ</div>
+        <div class="wc-value temp">${d.temperature_c[0]}°– ${d.temperature_c[1]}°C</div>
+      </div>
+      <div class="wc-item">
+        <div class="wc-label">🌧️ Xác suất mưa</div>
+        <div class="wc-value" style="color:${rainColor}">${rainPct}%</div>
+      </div>
+    </div>
+    <span class="data-chip">temperature_c = [${d.temperature_c[0]}, ${d.temperature_c[1]}]</span>
+    &nbsp;
+    <span class="data-chip">rain_probability = ${d.rain_probability}</span>
+  `;
+}
+
+function outfitBadgeHTML(outfit) {
+  const icon = outfit.includes('mưa') ? '☔' : outfit.includes('cotton') ? '☀️' : '🧥';
+  return `<div class="outfit-badge">${icon} ${outfit}</div>`;
+}
+
+function setProgress(pct) {
+  document.getElementById('progress-bar').style.width = pct + '%';
+}
+
+async function addStep(container, type, icon, label, body, delayMs = 0) {
+  await sleep(delayMs);
+  const step = makeStep(type, icon, label, body);
+  container.appendChild(step);
+  await sleep(30);
+  step.classList.add('show', 'live');
+  step.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  return step;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+/* ── MAIN AGENT RUNNER ────────────────────────── */
+async function runAgent() {
+  const btn   = document.getElementById('run-btn');
+  const label = document.getElementById('btn-text');
+  const container = document.getElementById('trace-container');
+  const traceLabel = document.getElementById('trace-label');
+
+  // Lock UI
+  btn.disabled = true;
+  btn.classList.add('loading');
+  label.textContent = 'Agent đang suy luận…';
+  container.innerHTML = '';
+  container.classList.remove('visible');
+  setProgress(0);
+
+  const city = document.getElementById('city-select').value;
+  const date = document.getElementById('date-input').value;
+  const mode = currentMode;
+
+  await sleep(600);
+  container.classList.add('visible');
+  traceLabel.style.display = 'block';
+
+  // ── BƯỚC 1: Thought ─────────────────────────
+  setProgress(15);
+  await addStep(container, 'thought', '💭', 'Bước 1 — Thought',
+    `Người dùng hỏi thời tiết tại <span class="hl-val">${city}</span> ngày <span class="hl-val">${date}</span>.\nTôi CHƯA có dữ liệu thời tiết nên KHÔNG thể trả lời ngay.\nPhải gọi tool <span class="hl-key">get_weather</span> trước.`,
+    0);
+
+  // ── Action 1 ─────────────────────────────────
+  setProgress(30);
+  await addStep(container, 'action', '⚡', 'Bước 1 — Action',
+    `<span class="hl-key">get_weather</span>(<span class="hl-val">city='${city}'</span>, <span class="hl-val">date='${date}'</span>)`,
+    700);
+
+  await sleep(900); // simulate API call
+
+  // ── Observation 1 (may fail) ──────────────────
+  if (mode === 'timeout') {
+    setProgress(45);
+    await addStep(container, 'error', '❌', 'Bước 1 — Observation (LỖI)',
+      `<span class="hl-err">TimeoutError: [Tool get_weather] Timeout khi kết nối tới API thời tiết cho '${city}'</span>`,
+      200);
+
+    await addStep(container, 'error', '🚨', 'Agent Fail',
+      `Agent không thể tiếp tục vì <span class="hl-key">get_weather</span> trả về lỗi.\nTrace dừng tại đây — <span class="hl-err">KHÔNG có Final Answer</span>.\n\nPhân tích:\n  • Tool ném <span class="hl-err">TimeoutError</span> → Observation ghi rõ nguồn gốc lỗi.\n  • Nếu không có trace, ta chỉ thấy "không có câu trả lời"\n    mà không biết lỗi xảy ra ở bước nào.`,
+      500);
+
+    await addStep(container, 'fix', '🔧', 'Cách Sửa Lỗi Timeout',
+      `<span class="hl-ok">1. Sửa code – thêm retry:</span>\n   for attempt in range(3):\n       try: return _call_api(...)\n       except TimeoutError: time.sleep(1)\n\n<span class="hl-ok">2. Sửa agent – thông báo thân thiện:</span>\n   Final Answer: "Xin lỗi, không lấy được dữ liệu thời tiết. Thử lại sau."`,
+      400);
+
+    setProgress(100);
+    resetBtn();
+    return;
+  }
+
+  // ── GET DATA ──────────────────────────────────
+  let weatherData;
+  try { weatherData = getWeather(city, date, false); }
+  catch(e) { weatherData = { city, date, temperature_c:[27,35], rain_probability:0.75 }; }
+
+  setProgress(50);
+  await addStep(container, 'observation', '🔍', 'Bước 1 — Observation',
+    weatherCardHTML(weatherData),
+    200);
+
+  // ── BƯỚC 2: Thought → recommend_outfit ───────
+  setProgress(65);
+  const tempHigh = weatherData.temperature_c[1];
+  const tempHighUsed = (mode === 'wrong') ? 25 : tempHigh;
+  const rainProb = weatherData.rain_probability;
+
+  const thought2 = mode === 'wrong'
+    ? `get_weather trả về: temperature_c=[${weatherData.temperature_c}], rain_probability=${rainProb}.\nTôi sẽ dùng <span class="hl-err">temp_high=25</span> (tự ước lượng, trông có vẻ hợp lý...)\n→ Gọi recommend_outfit.`
+    : `get_weather trả về: temperature_c=[${weatherData.temperature_c}], rain_probability=${rainProb}.\nTôi lấy <span class="hl-key">temp_high = temperature_c[1] = ${tempHigh}</span>.\n→ Gọi recommend_outfit với đúng các tham số từ Observation.`;
+
+  await addStep(container, 'thought', '💭', 'Bước 2 — Thought', thought2, 700);
+
+  // ── Action 2 ─────────────────────────────────
+  setProgress(78);
+  const actionLabel = mode === 'wrong' ? 'Bước 2 — Action ⚠️ (Sai tham số!)' : 'Bước 2 — Action';
+  const actionType  = mode === 'wrong' ? 'error' : 'action';
+  const actionBody  = mode === 'wrong'
+    ? `<span class="hl-key">recommend_outfit</span>(<span class="hl-err">temp_high=25</span> ← TỰ ĐẶT SAI!, <span class="hl-val">rain_probability=${rainProb}</span>)`
+    : `<span class="hl-key">recommend_outfit</span>(<span class="hl-val">temp_high=${tempHigh}</span>, <span class="hl-val">rain_probability=${rainProb}</span>)`;
+
+  await addStep(container, actionType, '⚡', actionLabel, actionBody, 600);
+
+  await sleep(700);
+
+  // ── Observation 2 ─────────────────────────────
+  setProgress(88);
+  const outfit = recommendOutfit(tempHighUsed, rainProb);
+  await addStep(container, 'observation', '🔍', 'Bước 2 — Observation',
+    outfitBadgeHTML(outfit),
+    200);
+
+  // ── Final Answer ──────────────────────────────
+  setProgress(95);
+  await sleep(600);
+
+  if (mode === 'wrong') {
+    const correctOutfit = recommendOutfit(tempHigh, rainProb);
+    await addStep(container, 'error', '⚠️', 'Final Answer (SAI — Sử dụng dữ liệu sai)',
+      `Thời tiết tại <span class="hl-val">${city}</span> ngày ${date}:\n  • Nhiệt độ    : ${weatherData.temperature_c[0]}°C – ${tempHigh}°C\n  • Xác suất mưa: ${Math.round(rainProb*100)}%\n  • Trang phục   : ${outfit}`,
+      0);
+
+    await addStep(container, 'error', '🚨', 'Phân Tích Lỗi – Hallucination',
+      `Data thực tế  : <span class="hl-ok">temp_high = ${tempHigh}°C</span>\nAgent đã dùng : <span class="hl-err">temp_high = 25°C ← TỰ ĐẶT SAI!</span>\n\nHậu quả:\n  Với rain_prob=${rainProb} > 0.5 → cả 2 đều ra cùng kết quả (trùng hợp!).\n  Nhưng nếu rain_prob ≤ 0.5, logic nhiệt độ sẽ sai hoàn toàn.\n\nNếu không có trace → người dùng KHÔNG biết agent đã bịa tham số.`,
+      400);
+
+    await addStep(container, 'fix', '🔧', 'Cách Sửa Lỗi Sai Tham Số',
+      `<span class="hl-ok">1. Sửa System Prompt:</span>\n   "PHẢI đọc temperature_c[1] từ kết quả get_weather.\n    TUYỆT ĐỐI KHÔNG tự điền giá trị cho temp_high."\n\n<span class="hl-ok">2. Thêm safeguard trong recommend_outfit:</span>\n   assert temp_high == weather_data['temperature_c'][1]\n\n<span class="hl-ok">3. Sửa mô tả tool:</span>\n   "Luôn truyền temperature_c[1] cho tham số temp_high."`,
+      400);
+
+  } else {
+    await addStep(container, 'final', '🏁', 'Bước 3 — Final Answer',
+      `Thời tiết tại <span class="hl-val">${city}</span> ngày ${date}:\n  • Nhiệt độ    : ${weatherData.temperature_c[0]}°C – ${tempHigh}°C\n  • Xác suất mưa: ${Math.round(rainProb*100)}%\n  • Gợi ý trang phục:\n${outfitBadgeHTML(outfit)}\n\n<span class="hl-ok">✔ Trace hoàn chỉnh — Agent đã dùng đúng 2 tools theo đúng thứ tự.</span>`,
+      0);
+  }
+
+  setProgress(100);
+  resetBtn();
+}
+
+function resetBtn() {
+  const btn   = document.getElementById('run-btn');
+  const label = document.getElementById('btn-text');
+  btn.disabled = false;
+  btn.classList.remove('loading');
+  label.textContent = '▶ Chạy lại Agent';
+}
+</script>
+</body>
+</html>
